@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+
+outputs/
+isac_crb4/outputs/
+
+.env
