@@ -3,7 +3,7 @@ Planner — LLM generates the full derivation plan in one shot.
 =============================================================
 Architecture difference vs isac_crb3:
   isac_crb3: LLM proposes ONE operation per turn (blind single-step)
-  isac_crb4: LLM writes the FULL derivation plan upfront, then SymPy executes it
+  isac_crb: LLM writes the FULL derivation plan upfront, then SymPy executes it
 
 The planner prompt asks the LLM to:
   1. Reason through the complete derivation in plain mathematics (scratchpad)

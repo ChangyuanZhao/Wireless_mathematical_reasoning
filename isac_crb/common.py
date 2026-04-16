@@ -1,5 +1,5 @@
 """
-Shared config, types, LLM utilities for isac_crb4.
+Shared config, types, LLM utilities for isac_crb.
 """
 
 import re

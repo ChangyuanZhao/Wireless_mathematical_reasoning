@@ -1,5 +1,5 @@
 """
-Pipeline — isac_crb4: Plan-then-Execute architecture
+Pipeline — isac_crb: Plan-then-Execute architecture
 =====================================================
 Phase 0 : Analyzer  — extract symbols, pre-seed workspace
 Phase 1 : Planner   — LLM generates the FULL derivation plan in one shot
@@ -8,7 +8,7 @@ Phase 3 : Patcher   — on failure, LLM corrects from the failed step (max N att
 
 vs isac_crb3:
   isac_crb3: 60 single-step LLM calls (blind, myopic)
-  isac_crb4: 1 planner call + (0..N) patcher calls on failures
+  isac_crb: 1 planner call + (0..N) patcher calls on failures
 
 Usage:
     python pipeline.py --scenario s01
@@ -246,7 +246,7 @@ def print_summary(workspace: dict, history: list[StepRecord]):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="ISAC CRB derivation — plan-then-execute (isac_crb4)"
+        description="ISAC CRB derivation — plan-then-execute (isac_crb)"
     )
     parser.add_argument("--model",       default=DEFAULT_MODEL)
     parser.add_argument("--token",       default=None)
@@ -303,7 +303,7 @@ def main():
     client = InferenceClient(api_key=token)
 
     print("=" * 60)
-    print("ISAC CRB — Plan-then-Execute (isac_crb4)")
+    print("ISAC CRB — Plan-then-Execute (isac_crb)")
     print("=" * 60)
     print(f"  Label   : {label}")
     print(f"  Model   : {args.model}")

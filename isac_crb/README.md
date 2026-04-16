@@ -1,13 +1,13 @@
-# isac_crb4
+# isac_crb
 
-精简后的自包含版 `isac_crb4`，用于用 LLM + SymPy 自动推导 ISAC/雷达感知场景下的 CRB。
+`isac_crb` is a cleaned, self-contained project for CRB derivation in wireless sensing and ISAC scenarios using LLM planning plus SymPy execution.
 
-这个版本只保留核心代码，不包含实验结果、统计图、xlsx 汇总或临时验证脚本；场景也只保留当前使用的 5 个，并重命名为连续编号。
+This version keeps only the core code and reference derivations. Experimental outputs, figures, spreadsheets, and temporary verification scripts are intentionally excluded. Only the five selected scenarios are retained, and they are renumbered into a contiguous `s01`-`s05` set.
 
-## 目录
+## Structure
 
 ```text
-isac_crb4/
+isac_crb/
 ├── pipeline.py
 ├── analyzer.py
 ├── planner.py
@@ -29,9 +29,9 @@ isac_crb4/
     └── s05.md
 ```
 
-## 场景重命名
+## Scenario Renaming
 
-| 新编号 | 原编号 | 文件 |
+| New ID | Original ID | File |
 |---|---|---|
 | `s01` | `s01` | `s01_nearfield_ula.py` |
 | `s02` | `s02` | `s02_fda_range_angle.py` |
@@ -39,37 +39,37 @@ isac_crb4/
 | `s04` | `s07` | `s04_3d_nearfield_localization.py` |
 | `s05` | `s08` | `s05_doppler_acceleration.py` |
 
-## 运行
+## Setup
 
-先安装依赖：
+Install dependencies from the repository root:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-设置 Hugging Face token：
+Set your Hugging Face token:
 
 ```bash
 export HF_TOKEN=...
 ```
 
-运行示例：
+## Usage
 
 ```bash
-cd isac_crb4
+cd isac_crb
 python pipeline.py --scenario s01
 python pipeline.py --scenario s03 --model Qwen/Qwen2.5-72B-Instruct
 ```
 
-输出默认写入：
+Outputs are written by default to:
 
 ```text
 outputs/{model_name}/plan{N}/{scenario_label}/derivation.json
 ```
 
-## 说明
+## Notes
 
-- `planner.py` 负责一次性生成完整推导计划。
-- `executor.py` 按顺序执行 SymPy 操作，并做语义检查。
-- `patcher.py` 在失败时让 LLM 只修补失败后的步骤。
-- `scenarios/` 已内置在仓库内，不再依赖外部共享目录。
+- `planner.py` generates a full derivation plan in one shot.
+- `executor.py` executes the SymPy operations sequentially with semantic guards.
+- `patcher.py` repairs failed suffixes instead of regenerating the entire derivation.
+- `scenarios/` is bundled inside the repository and no longer depends on external shared directories.
