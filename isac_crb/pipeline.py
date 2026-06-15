@@ -23,18 +23,21 @@ import glob as _glob
 import importlib.util
 import re as _re
 
-from common import DEFAULT_MODEL, MAX_TOKENS_PLAN, StepRecord
+from common import (
+    DEFAULT_MODEL,
+    MAX_TOKENS_PLAN,
+    MODEL_ALIASES,
+    StepRecord,
+    create_llm_client,
+    model_provider,
+    resolve_model_name,
+    token_env_var_for_model,
+)
 from analyzer import analyze_and_seed
 from planner import generate_plan
 from executor import execute_plan, _user_vars
 from patcher import generate_patch
 from operations import _SP_BUILTINS
-
-try:
-    from huggingface_hub import InferenceClient
-except ImportError:
-    print("[ERROR] pip install huggingface_hub")
-    sys.exit(1)
 
 
 MAX_PATCH_ATTEMPTS = 3
@@ -249,8 +252,13 @@ def main():
         description="ISAC CRB derivation — plan-then-execute (isac_crb)"
     )
     parser.add_argument("--model",       default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="Print supported short model aliases and exit",
+    )
     parser.add_argument("--token",       default=None)
-    parser.add_argument("--scenario",    required=True,
+    parser.add_argument("--scenario",    default=None,
                         help="Path to scenario .py/.txt or short label like 's01'")
     parser.add_argument("--label",       default=None)
     parser.add_argument("--outdir",      default="outputs")
@@ -258,14 +266,28 @@ def main():
                         help="Override MAX_TOKENS_PLAN (default: %(default)s)")
     args = parser.parse_args()
 
+    if args.list_models:
+        print("Supported model aliases:")
+        for alias, target in sorted(MODEL_ALIASES.items()):
+            print(f"  {alias:<16} -> {target}")
+        print("\nYou can also pass any full Hugging Face or DeepSeek API model id to --model.")
+        return
+
+    if not args.scenario:
+        parser.error("the following arguments are required: --scenario")
+
     # Override plan token budget if specified
     import common as _common
     if args.plan_tokens is not None:
         _common.MAX_TOKENS_PLAN = args.plan_tokens
 
-    token = args.token or os.environ.get("HF_TOKEN")
+    resolved_model = resolve_model_name(args.model)
+    provider = model_provider(resolved_model)
+
+    token_env = token_env_var_for_model(resolved_model)
+    token = args.token or os.environ.get(token_env)
     if not token:
-        print("[ERROR] HF_TOKEN not set.")
+        print(f"[ERROR] {token_env} not set.")
         sys.exit(1)
 
     # Resolve scenario path
@@ -294,19 +316,26 @@ def main():
     if label is None:
         label = "default"
 
-    model_short = args.model.split("/")[-1]
+    model_short = resolved_model.split("/")[-1]
     plan_tag    = f"plan{_common.MAX_TOKENS_PLAN}"
     outdir      = os.path.join(args.outdir, model_short, plan_tag, label)
     os.makedirs(outdir, exist_ok=True)
     out_path    = os.path.join(outdir, "derivation.json")
 
-    client = InferenceClient(api_key=token)
+    try:
+        client = create_llm_client(resolved_model, token)
+    except ImportError as e:
+        print(f"[ERROR] {e}")
+        sys.exit(1)
 
     print("=" * 60)
     print("ISAC CRB — Plan-then-Execute (isac_crb)")
     print("=" * 60)
     print(f"  Label   : {label}")
-    print(f"  Model   : {args.model}")
+    print(f"  Model   : {resolved_model}")
+    if resolved_model != args.model:
+        print(f"  Alias   : {args.model}")
+    print(f"  Provider: {provider}")
     print(f"  Outdir  : {outdir}")
     print("=" * 60)
 
@@ -319,7 +348,7 @@ def main():
     run_error  = ""
 
     try:
-        workspace, history, planner_reasoning = run_derivation(client, args.model, scenario)
+        workspace, history, planner_reasoning = run_derivation(client, resolved_model, scenario)
     except Exception as e:
         run_status = "exception"
         run_error  = f"{type(e).__name__}: {e}"

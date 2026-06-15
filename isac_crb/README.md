@@ -53,12 +53,32 @@ Set your Hugging Face token:
 export HF_TOKEN=...
 ```
 
+For DeepSeek official API models, set:
+
+```bash
+export DEEPSEEK_API_KEY=...
+```
+
 ## Usage
 
 ```bash
 cd isac_crb
 python pipeline.py --scenario s01
 python pipeline.py --scenario s03 --model Qwen/Qwen2.5-72B-Instruct
+python pipeline.py --scenario s01 --model deepseek-r1
+```
+
+Short model aliases currently supported:
+
+```text
+qwen2.5-72b  -> Qwen/Qwen2.5-72B-Instruct
+deepseek-r1  -> deepseek-reasoner
+```
+
+You can inspect aliases from the CLI:
+
+```bash
+python pipeline.py --list-models
 ```
 
 Outputs are written by default to:

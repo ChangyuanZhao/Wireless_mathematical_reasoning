@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """
 Analyzer — Extract scenario parameters and pre-populate workspace
 =================================================================
@@ -20,15 +22,10 @@ import argparse
 import sympy as sp
 
 from common import (
-    DEFAULT_MODEL, MAX_TOKENS_STRATEGY,
-    call_llm, extract_json_object,
+    DEFAULT_MODEL, MAX_TOKENS_STRATEGY, MODEL_ALIASES,
+    call_llm, create_llm_client, extract_json_object,
+    resolve_model_name, token_env_var_for_model,
 )
-
-try:
-    from huggingface_hub import InferenceClient
-except ImportError:
-    print("[ERROR] pip install huggingface_hub")
-    sys.exit(1)
 
 
 ANALYZER_SYSTEM = """You are a signal processing parameter extractor.
@@ -217,13 +214,30 @@ def analyze_and_seed(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model",    default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="Print supported short model aliases and exit",
+    )
     parser.add_argument("--token",    default=None)
-    parser.add_argument("--scenario", required=True)
+    parser.add_argument("--scenario", default=None)
     args = parser.parse_args()
 
-    token = args.token or os.environ.get("HF_TOKEN")
+    if args.list_models:
+        print("Supported model aliases:")
+        for alias, target in sorted(MODEL_ALIASES.items()):
+            print(f"  {alias:<16} -> {target}")
+        print("\nYou can also pass any full Hugging Face or DeepSeek API model id to --model.")
+        return
+
+    if not args.scenario:
+        parser.error("the following arguments are required: --scenario")
+
+    resolved_model = resolve_model_name(args.model)
+    token_env = token_env_var_for_model(resolved_model)
+    token = args.token or os.environ.get(token_env)
     if not token:
-        print("[ERROR] HF_TOKEN not set.")
+        print(f"[ERROR] {token_env} not set.")
         sys.exit(1)
 
     if args.scenario.endswith(".py"):
@@ -235,13 +249,17 @@ def main():
     else:
         scenario = open(args.scenario).read()
 
-    client = InferenceClient(api_key=token)
+    try:
+        client = create_llm_client(resolved_model, token)
+    except ImportError as e:
+        print(f"[ERROR] {e}")
+        sys.exit(1)
 
     import sympy as sp
     from operations import _SP_BUILTINS
     workspace = dict(_SP_BUILTINS)
 
-    params = analyze_and_seed(client, args.model, scenario, workspace)
+    params = analyze_and_seed(client, resolved_model, scenario, workspace)
     print(f"\nFull param list:\n{json.dumps(params, indent=2)}")
 
 

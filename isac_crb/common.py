@@ -6,13 +6,16 @@ import re
 import json
 import random
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
-from typing import Optional
+from types import SimpleNamespace
+from typing import Any, Optional
 
 try:
     from huggingface_hub import InferenceClient
 except ImportError:
-    raise ImportError("Run: pip install huggingface_hub")
+    InferenceClient = Any
 
 
 # =============================================================================
@@ -26,6 +29,22 @@ MAX_TOKENS_STRATEGY  = 1024   # kept for analyzer compatibility
 MAX_API_RETRIES      = 8
 RETRY_BASE_DELAY     = 5.0
 RETRY_MAX_DELAY      = 60.0
+
+MODEL_ALIASES = {
+    "qwen2.5-72b": "Qwen/Qwen2.5-72B-Instruct",
+    "deepseek-r1": "deepseek-reasoner",
+}
+
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_HF_COMPAT_MODELS = {
+    "deepseek-ai/deepseek-r1": "deepseek-reasoner",
+}
+DEEPSEEK_API_MODELS = {
+    "deepseek-reasoner",
+    "deepseek-chat",
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+}
 
 
 # =============================================================================
@@ -93,6 +112,95 @@ def _compute_retry_wait(attempt: int) -> float:
     base_wait = min(RETRY_BASE_DELAY * (2 ** attempt), RETRY_MAX_DELAY)
     jitter = random.uniform(0.0, min(1.0, 0.2 * base_wait))
     return base_wait + jitter
+
+
+def resolve_model_name(model: str) -> str:
+    """
+    Resolve short aliases to API model ids.
+    Unknown values are returned unchanged so full ids still work.
+    """
+    raw = model.strip()
+    alias_resolved = MODEL_ALIASES.get(raw, raw)
+    return DEEPSEEK_HF_COMPAT_MODELS.get(alias_resolved.lower(), alias_resolved)
+
+
+def model_provider(model: str) -> str:
+    normalized = resolve_model_name(model).strip().lower()
+    if normalized in DEEPSEEK_API_MODELS:
+        return "deepseek"
+    return "huggingface"
+
+
+def token_env_var_for_model(model: str) -> str:
+    return "DEEPSEEK_API_KEY" if model_provider(model) == "deepseek" else "HF_TOKEN"
+
+
+class _DeepSeekChatCompletions:
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def create(self, *, model: str, messages: list[dict], max_tokens: int, temperature: float):
+        payload = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": False,
+        }
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            f"{DEEPSEEK_BASE_URL}/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")
+            exc = RuntimeError(
+                f"DeepSeek API HTTP {e.code}: {detail[:500]}"
+            )
+            setattr(exc, "response", SimpleNamespace(status_code=e.code))
+            raise exc from e
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"DeepSeek API transport error: {e}") from e
+
+        return _namespaceify(data)
+
+
+class _DeepSeekChat:
+    def __init__(self, api_key: str):
+        self.completions = _DeepSeekChatCompletions(api_key)
+
+
+class DeepSeekClient:
+    def __init__(self, api_key: str):
+        self.chat = _DeepSeekChat(api_key)
+
+
+def _namespaceify(value):
+    if isinstance(value, dict):
+        return SimpleNamespace(**{k: _namespaceify(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return [_namespaceify(v) for v in value]
+    return value
+
+
+def create_llm_client(model: str, api_key: str):
+    provider = model_provider(model)
+    if provider == "deepseek":
+        return DeepSeekClient(api_key)
+
+    try:
+        from huggingface_hub import InferenceClient as HFInferenceClient
+    except ImportError as exc:
+        raise ImportError("Run: pip install huggingface_hub") from exc
+    return HFInferenceClient(api_key=api_key)
 
 def call_llm(client: InferenceClient, messages: list[dict],
              model: str, max_tokens: int) -> tuple[str, dict]:
